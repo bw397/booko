@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:relevance="http://a9.com/-/opensearch/extensions/relevance/1.0/">
+<id>http://www.gutenberg.org/ebooks/search.opds/?query=Wonderful+Wizard+of+Oz+baum</id>
+<updated>2026-12-18T03:47:44Z</updated>
+<title>Books: Wonderful Wizard of Oz baum</title>
+<subtitle>Free eBooks since 1971.</subtitle>
+<author>
+<name>Project Gutenberg</name>
+<uri>https://www.gutenberg.org</uri>
+<email>webmaster@gutenberg.org</email>
+</author>
+<icon>https://www.gutenberg.org/gutenberg/favicon.ico</icon>
+<link rel="search" type="application/opensearchdescription+xml" title="Project Gutenberg Catalog Search" href="https://www.gutenberg.org/catalog/osd-books.xml"/>
+<link rel="self" title="This Page" type="application/atom+xml;profile=opds-catalog" href="/ebooks/search.opds/?query=Wonderful+Wizard+of+Oz+baum"/>
+<link rel="alternate" type="text/html" title="HTML Page" href="/ebooks/search/?query=Wonderful+Wizard+of+Oz+baum"/>
+<link rel="start" title="Start Page" type="application/atom+xml;profile=opds-catalog" href="/ebooks.opds/"/>
+<opensearch:itemsPerPage>25</opensearch:itemsPerPage>
+<opensearch:startIndex>1</opensearch:startIndex>
+<entry>
+<updated>2026-12-18T03:47:44Z</updated>
+<id>https://www.gutenberg.org/ebooks/55.opds</id>
+<title>The Wonderful Wizard of Oz</title>
+<content type="text">L. Frank Baum</content>
+<link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/ebooks/55.opds"/>
+<link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:,"/>
+</entry>
+<entry>
+<updated>2026-12-18T03:47:44Z</updated>
+<id>https://www.gutenberg.org/ebooks/43936.opds</id>
+<title>The Wonderful Wizard of Oz</title>
+<content type="text">L. Frank Baum</content>
+<link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/ebooks/43936.opds"/>
+<link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:,"/>
+</entry>
+<entry>
+<updated>2026-12-18T03:47:44Z</updated>
+<id>https://www.gutenberg.org/ebooks/21179.opds</id>
+<title>The Wonderful Wizard of Oz</title>
+<content type="text">L. Frank Baum</content>
+<link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/ebooks/21179.opds"/>
+<link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:,"/>
+</entry>
+<entry>
+<updated>2026-12-18T03:47:44Z</updated>
+<id>https://www.gutenberg.org/ebooks/31348.opds</id>
+<title>La Mirinda Sorĉisto de Oz (Esperanto)</title>
+<content type="text">L. Frank Baum</content>
+<link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/ebooks/31348.opds"/>
+<link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:,"/>
+</entry>
+</feed>
