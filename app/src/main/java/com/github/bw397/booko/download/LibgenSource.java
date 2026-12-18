@@ -20,7 +20,15 @@ import java.util.regex.Pattern;
  */
 public final class LibgenSource implements DownloadSource {
 
-    static final String BASE = "https://libgen.bz";
+    /** Catalog / ads hosts that share the same HTML layout (libgen.li family). Tried in order. */
+    static final String[] MIRRORS = {
+            "https://libgen.bz",
+            "https://libgen.li",
+            "https://libgen.la",
+            "https://libgen.gl",
+            "https://libgen.vg",
+    };
+    static final String BASE = MIRRORS[0];
     private static final long PAUSE_MILLIS = 1000;
 
     /** One data row from the search results table. */
@@ -57,7 +65,7 @@ public final class LibgenSource implements DownloadSource {
         String author = book.authors().isEmpty() ? "" : " " + Matching.surname(book.authors().getFirst());
         String query = Matching.mainTitle(book.title()) + author;
         log("searching \"" + query + "\"");
-        String html = fetch(BASE + "/index.php?req=" + Http.encode(query) + "&res=25");
+        String html = searchCatalog(query);
         List<SearchHit> hits = parseSearch(html);
         log(hits.size() + " catalog row" + (hits.size() == 1 ? "" : "s"));
 
@@ -90,6 +98,27 @@ public final class LibgenSource implements DownloadSource {
         }
         log("all " + matches.size() + " matching result(s) failed");
         return List.of();
+    }
+
+    /** GET /index.php on each catalog host until one returns a parseable results page. */
+    private String searchCatalog(String query) throws IOException, InterruptedException {
+        String path = "/index.php?req=" + Http.encode(query) + "&res=25";
+        IOException lastError = null;
+        for (String host : MIRRORS) {
+            try {
+                log("catalog " + host);
+                String html = fetch(host + path);
+                if (html.contains("tablelibgen") || html.contains("ads.php?md5=")) {
+                    return html;
+                }
+                log("unexpected page from " + host + "; trying next catalog mirror");
+            } catch (IOException e) {
+                lastError = e;
+                log("catalog " + host + " failed (" + e.getMessage() + "); trying next");
+            }
+        }
+        if (lastError != null) throw lastError;
+        throw new IOException("No libgen catalog mirror answered");
     }
 
     /**
@@ -163,14 +192,12 @@ public final class LibgenSource implements DownloadSource {
                     log("no get.php on this mirror; trying next mirror");
                     continue;
                 }
-                if (getPath.startsWith("/")) {
-                    getPath = BASE + getPath;
-                } else if (!getPath.startsWith("http")) {
-                    getPath = BASE + "/" + getPath;
-                }
+                // Resolve relative get.php against the host that served this ads page.
+                String origin = originOf(adsUrl);
+                getPath = absoluteUrl(getPath, origin);
 
                 long size = parseSizeBytes(hit.sizeText());
-                String page = BASE + "/ads.php?md5=" + hit.md5();
+                String page = origin + "/ads.php?md5=" + hit.md5();
                 log("ready " + extension(format, hit.extension()) + " " + hit.sizeText() + " " + getPath);
                 return List.of(new DownloadCandidate(
                         requested,
@@ -194,20 +221,54 @@ public final class LibgenSource implements DownloadSource {
         return List.of();
     }
 
-    /** Local ads.php first, then any other ads.php mirrors listed on the row. */
-    private static List<String> adsUrls(SearchHit hit) {
+    /**
+     * Build ads.php URLs to try for one file: links from the row (absolute kept as-is,
+     * relative expanded onto every catalog host), then {@code /ads.php?md5=} on each host.
+     */
+    static List<String> adsUrls(SearchHit hit) {
         List<String> urls = new ArrayList<>();
         Matcher m = Pattern.compile(
                 "href=[\"']([^\"']*ads\\.php\\?md5=[a-fA-F0-9]{32}[^\"']*)[\"']",
                 Pattern.CASE_INSENSITIVE).matcher(hit.mirrorsHtml());
         while (m.find()) {
             String href = m.group(1);
-            if (href.startsWith("/")) href = BASE + href;
-            if (!urls.contains(href)) urls.add(href);
+            if (href.startsWith("http://") || href.startsWith("https://")) {
+                addUnique(urls, href);
+            } else {
+                String path = href.startsWith("/") ? href : "/" + href;
+                for (String host : MIRRORS) {
+                    addUnique(urls, host + path);
+                }
+            }
         }
-        String fallback = BASE + "/ads.php?md5=" + hit.md5();
-        if (!urls.contains(fallback)) urls.add(0, fallback);
+        for (String host : MIRRORS) {
+            addUnique(urls, host + "/ads.php?md5=" + hit.md5());
+        }
         return urls;
+    }
+
+    private static void addUnique(List<String> urls, String url) {
+        if (!urls.contains(url)) urls.add(url);
+    }
+
+    /** Scheme + host (+ port) of a URL, or {@link #BASE} if unparseable. */
+    private static String originOf(String url) {
+        try {
+            URI u = URI.create(url);
+            if (u.getScheme() != null && u.getHost() != null) {
+                String origin = u.getScheme() + "://" + u.getHost();
+                if (u.getPort() > 0) origin += ":" + u.getPort();
+                return origin;
+            }
+        } catch (IllegalArgumentException ignored) {
+        }
+        return BASE;
+    }
+
+    private static String absoluteUrl(String href, String origin) {
+        if (href.startsWith("http://") || href.startsWith("https://")) return href;
+        if (href.startsWith("/")) return origin + href;
+        return origin + "/" + href;
     }
 
     private static String extractGetPhp(String adsHtml) {
