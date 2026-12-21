@@ -179,26 +179,26 @@ public final class LibgenSource implements DownloadSource {
             return List.of();
         }
 
-        List<String> adsUrls = adsUrls(hit);
+        // ads.php / catalog hosts first, then external mirrors from the row (libgen.me, .pw, …).
+        List<String> mirrorPages = mirrorPages(hit);
         IOException lastError = null;
-        for (int i = 0; i < adsUrls.size(); i++) {
-            String adsUrl = adsUrls.get(i);
-            log("resolving mirror " + (i + 1) + "/" + adsUrls.size() + " for \"" + hit.title()
-                    + "\" (" + hit.md5() + ")");
+        for (int i = 0; i < mirrorPages.size(); i++) {
+            String pageUrl = mirrorPages.get(i);
+            log("resolving mirror " + (i + 1) + "/" + mirrorPages.size() + " " + hostLabel(pageUrl)
+                    + " for \"" + hit.title() + "\" (" + hit.md5() + ")");
             try {
-                String adsHtml = fetch(adsUrl);
-                String getPath = extractGetPhp(adsHtml);
-                if (getPath == null) {
-                    log("no get.php on this mirror; trying next mirror");
+                String pageHtml = fetch(pageUrl);
+                String download = extractDownloadUrl(pageHtml);
+                if (download == null) {
+                    log("no download link on " + hostLabel(pageUrl) + "; trying next mirror");
                     continue;
                 }
-                // Resolve relative get.php against the host that served this ads page.
-                String origin = originOf(adsUrl);
-                getPath = absoluteUrl(getPath, origin);
+                String origin = originOf(pageUrl);
+                download = absoluteUrl(download, origin);
 
                 long size = parseSizeBytes(hit.sizeText());
-                String page = origin + "/ads.php?md5=" + hit.md5();
-                log("ready " + extension(format, hit.extension()) + " " + hit.sizeText() + " " + getPath);
+                log("ready via " + hostLabel(pageUrl) + " "
+                        + extension(format, hit.extension()) + " " + hit.sizeText() + " " + download);
                 return List.of(new DownloadCandidate(
                         requested,
                         "Library Genesis",
@@ -208,43 +208,97 @@ public final class LibgenSource implements DownloadSource {
                         hit.extension(),
                         quality(hit.extension()),
                         size,
-                        URI.create(getPath),
+                        URI.create(download),
                         extension(format, hit.extension()),
-                        page));
+                        pageUrl));
             } catch (IOException e) {
                 lastError = e;
-                log("mirror error (" + e.getMessage() + "); trying next mirror");
+                log("mirror " + hostLabel(pageUrl) + " error (" + e.getMessage() + "); trying next");
             }
         }
         if (lastError != null) throw lastError;
-        log("no get.php link on any mirror for \"" + hit.title() + "\"");
+        log("no download link on any mirror for \"" + hit.title() + "\"");
         return List.of();
     }
 
     /**
-     * Build ads.php URLs to try for one file: links from the row (absolute kept as-is,
-     * relative expanded onto every catalog host), then {@code /ads.php?md5=} on each host.
+     * Landing pages to try for one file, in order:
+     * <ol>
+     *   <li>{@code ads.php?md5=} on each catalog host (and any ads.php links from the row)</li>
+     *   <li>External mirrors listed on the row (libgen.me, libgen.pw, randombook, …)</li>
+     * </ol>
      */
-    static List<String> adsUrls(SearchHit hit) {
-        List<String> urls = new ArrayList<>();
+    static List<String> mirrorPages(SearchHit hit) {
+        List<String> ads = new ArrayList<>();
+        List<String> external = new ArrayList<>();
+
         Matcher m = Pattern.compile(
-                "href=[\"']([^\"']*ads\\.php\\?md5=[a-fA-F0-9]{32}[^\"']*)[\"']",
+                "href=[\"']([^\"']+)[\"']",
                 Pattern.CASE_INSENSITIVE).matcher(hit.mirrorsHtml());
         while (m.find()) {
-            String href = m.group(1);
-            if (href.startsWith("http://") || href.startsWith("https://")) {
-                addUnique(urls, href);
-            } else {
-                String path = href.startsWith("/") ? href : "/" + href;
-                for (String host : MIRRORS) {
-                    addUnique(urls, host + path);
+            String href = m.group(1).replace("&amp;", "&").strip();
+            if (href.isBlank() || href.startsWith("#") || href.startsWith("javascript:")) continue;
+            String lower = href.toLowerCase(Locale.ROOT);
+            if (lower.contains("ads.php") && lower.contains("md5=")) {
+                if (href.startsWith("http://") || href.startsWith("https://")) {
+                    addUnique(ads, href);
+                } else {
+                    String path = href.startsWith("/") ? href : "/" + href;
+                    for (String host : MIRRORS) {
+                        addUnique(ads, host + path);
+                    }
+                }
+            } else if (looksLikeExternalMirror(href, hit.md5())) {
+                if (href.startsWith("http://") || href.startsWith("https://")) {
+                    addUnique(external, href);
                 }
             }
         }
+
         for (String host : MIRRORS) {
-            addUnique(urls, host + "/ads.php?md5=" + hit.md5());
+            addUnique(ads, host + "/ads.php?md5=" + hit.md5());
         }
+        // Known external SPA mirrors when the row omitted them
+        for (String template : EXTERNAL_MIRROR_TEMPLATES) {
+            addUnique(external, template.replace("{md5}", hit.md5()));
+        }
+
+        List<String> urls = new ArrayList<>(ads.size() + external.size());
+        urls.addAll(ads);
+        urls.addAll(external);
         return urls;
+    }
+
+    /** Book pages on third-party mirrors that often appear in the Mirrors column. */
+    private static final String[] EXTERNAL_MIRROR_TEMPLATES = {
+            "https://libgen.me/book/{md5}",
+            "https://libgen.pw/book/{md5}",
+            "https://randombook.org/book/{md5}",
+    };
+
+    private static boolean looksLikeExternalMirror(String href, String md5) {
+        String lower = href.toLowerCase(Locale.ROOT);
+        if (!(lower.startsWith("http://") || lower.startsWith("https://"))) return false;
+        // Skip catalog hosts already covered via ads.php
+        for (String host : MIRRORS) {
+            if (lower.startsWith(host.toLowerCase(Locale.ROOT))) return false;
+        }
+        // Prefer links that reference this file (md5) or known mirror path shapes
+        return lower.contains(md5.toLowerCase(Locale.ROOT))
+                || lower.contains("/book/")
+                || lower.contains("/md5/")
+                || lower.contains("libgen.me")
+                || lower.contains("libgen.pw")
+                || lower.contains("randombook");
+    }
+
+    private static String hostLabel(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            return host != null ? host : url;
+        } catch (IllegalArgumentException e) {
+            return url;
+        }
     }
 
     private static void addUnique(List<String> urls, String url) {
@@ -271,11 +325,46 @@ public final class LibgenSource implements DownloadSource {
         return origin + "/" + href;
     }
 
-    private static String extractGetPhp(String adsHtml) {
-        Matcher m = Pattern.compile(
+    /**
+     * Pull a direct download URL from a mirror landing page.
+     * Prefers classic {@code get.php?md5=…&key=…}, then other common download hrefs.
+     */
+    private static String extractDownloadUrl(String html) {
+        if (html == null || html.isBlank()) return null;
+        Matcher getPhp = Pattern.compile(
                 "href=[\"']([^\"']*get\\.php\\?md5=[a-fA-F0-9]{32}[^\"']*)[\"']",
-                Pattern.CASE_INSENSITIVE).matcher(adsHtml);
-        return m.find() ? m.group(1).replace("&amp;", "&") : null;
+                Pattern.CASE_INSENSITIVE).matcher(html);
+        if (getPhp.find()) return getPhp.group(1).replace("&amp;", "&");
+
+        // library.lol-style / Cloudflare / generic "GET" / "Download" anchors
+        Matcher labeled = Pattern.compile(
+                "href=[\"']([^\"']+)[\"'][^>]*>\\s*(?:<[^>]+>\\s*)*(?:GET|Download|CLOUDFLARE|IPFS)\\b",
+                Pattern.CASE_INSENSITIVE).matcher(html);
+        while (labeled.find()) {
+            String href = labeled.group(1).replace("&amp;", "&");
+            if (isPlausibleDownloadHref(href)) return href;
+        }
+
+        Matcher any = Pattern.compile(
+                "href=[\"']([^\"']*(?:get\\.php|/get/|/download/|download\\.php)[^\"']*)[\"']",
+                Pattern.CASE_INSENSITIVE).matcher(html);
+        while (any.find()) {
+            String href = any.group(1).replace("&amp;", "&");
+            if (isPlausibleDownloadHref(href)) return href;
+        }
+        return null;
+    }
+
+    private static boolean isPlausibleDownloadHref(String href) {
+        if (href == null || href.isBlank()) return false;
+        String lower = href.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("#") || lower.startsWith("javascript:")) return false;
+        if (lower.contains("ads.php")) return false;
+        return lower.contains("get.php")
+                || lower.contains("/get/")
+                || lower.contains("download")
+                || lower.contains("cloudflare")
+                || lower.contains("ipfs");
     }
 
     private static Format formatOf(String extension) {
